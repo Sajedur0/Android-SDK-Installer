@@ -143,7 +143,9 @@ Open a **new terminal** after installation so it receives the updated environmen
   Temurin JDK 17 is installed beside it and becomes `JAVA_HOME`.
 - Machine `PATH` is edited through the registry, preserving `REG_EXPAND_SZ` entries; the change is
   refused if the resulting value would exceed 30,000 characters.
-- The official `sdkmanager` tool is deprecated by Google. If an Android CLI executable is present, the installer uses `android sdk install` and retries the same packages with the compatible `sdkmanager.bat` interface if the Android CLI reports an error. The deprecation warning is printed as plain text, not as a PowerShell error.
+- Google marks `sdkmanager` as deprecated in favour of the Android CLI, but `sdkmanager.bat` still ships in the command-line tools and its options, exit codes, and license prompts are documented. The installer therefore uses `sdkmanager` first and only falls back to `android sdk install` (when an `android.exe` sits beside it) for packages `sdkmanager` could not install. Success is always decided by the files on disk, not by the exit code alone.
+- Before each `sdkmanager` run the installer repairs the process environment that most often breaks it: `JAVA_HOME` is pointed at the JDK 17-21 it selected (current command-line tools fail with `UnsupportedClassVersionError` on older JDKs, and `sdkmanager.bat` stops at once on an invalid `JAVA_HOME`), an `ANDROID_SDK_HOME` that points at the SDK itself is ignored, and `ANDROID_HOME` / `ANDROID_SDK_ROOT` are set to the same folder. A package folder left half-finished by an interrupted download, and a stale `<SDK>\.temp` scratch folder, are removed before that package is installed again, so `sdkmanager` does not install into `ndk\<version>-2` or fail on the leftovers.
+- `sdkmanager` does not read the Windows proxy. The installer passes `--proxy`, `--proxy_host`, and `--proxy_port` from `ANDROID_SDK_INSTALLER_PROXY`, `HTTPS_PROXY` / `HTTP_PROXY`, or the Windows proxy settings, in that order.
 - `sdkmanager`, `flutter`, and `winget` run with the console attached, so their prompts and progress bars stay visible and answerable. That matters for `--licenses`: when the output is piped, the prompts never render and every license silently defaults to "no", which ends in `8 of 8 SDK package licenses not accepted`.
 
 ### Unattended runs and overrides
@@ -179,6 +181,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Android_SDK.ps1 -SdkRoot D:\
 | `ANDROID_SDK_INSTALLER_NO_CACHE=1` | Never reuse the cached package catalog or command-line tools build lookup. |
 | `ANDROID_SDK_INSTALLER_RECURSIVE_ACL=1` | Apply the ownership grant to every existing file recursively (slower on an installed NDK). |
 | `ANDROID_SDK_INSTALLER_NO_PROGRESS=1` | Use the PowerShell progress bar instead of the inline one. |
+| `ANDROID_SDK_INSTALLER_PROXY=http://host:port` | Proxy for `sdkmanager` (`socks://host:port` for SOCKS). `none` turns proxy detection off. |
 | `ANDROID_SDK_INSTALLER_ASSUME_INTERACTIVE=1` / `..._ASSUME_NONINTERACTIVE=1` | Force console access on or off, for headless test runs. |
 
 `ANDROID_SDK_INSTALLER_ROOT` and `ANDROID_SDK_INSTALLER_API_LEVEL` do the same job as the two parameters

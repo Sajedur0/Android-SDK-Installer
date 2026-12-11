@@ -57,7 +57,8 @@ $wanted = @(
     'Test-CmdlineToolsDirectory', 'Test-AndroidSdkRoot', 'Get-SdkPackageManagerHint',
     'Get-EmulatorAbi', 'Get-DefaultSystemImage', 'Test-SystemImagePackage', 'ConvertTo-AvdName',
     'Get-AvdRoot', 'Get-AvdNames', 'Get-SystemImageFolders', 'Get-SdkPackageManagerPaths',
-    'ConvertFrom-FlutterReleaseCache', 'Test-InstallerFlag'
+    'ConvertFrom-FlutterReleaseCache', 'Test-InstallerFlag',
+    'ConvertTo-SdkManagerProxyArguments', 'Get-SdkManagerProxyArguments', 'Get-SdkManagerArguments', 'Get-SdkPackageFolderPath'
 )
 $definitions = $ast.FindAll({
         param($node)
@@ -752,6 +753,34 @@ $runBatRaw = [IO.File]::ReadAllText($runBatPath)
 Assert-True ($runBatRaw -notmatch '(?m)^setlocal\s*$') 'Run.bat does not trap environment updates inside setlocal'
 Assert-True ($runBatRaw -match '-PrintShellEnv') 'Run.bat propagates JAVA_HOME and PATH back into cmd.exe'
 Assert-True (($runBatRaw -replace "`r`n", '') -notmatch "`n") 'Run.bat preserves CRLF line endings for cmd.exe'
+
+# --- sdkmanager options, proxy, and package folders -------------------------
+Write-Host "`n[sdkmanager] Options, proxy, and package folders" -ForegroundColor Yellow
+Assert-Equal '--proxy=http --proxy_host=10.0.0.1 --proxy_port=3128' ((ConvertTo-SdkManagerProxyArguments 'http://10.0.0.1:3128') -join ' ') 'An HTTP proxy URL becomes sdkmanager proxy options'
+Assert-Equal '--proxy=http --proxy_host=proxy.local --proxy_port=8080' ((ConvertTo-SdkManagerProxyArguments 'proxy.local:8080') -join ' ') 'A bare host:port proxy is accepted'
+Assert-Equal '--proxy=socks --proxy_host=h --proxy_port=1080' ((ConvertTo-SdkManagerProxyArguments 'socks5://h:1080') -join ' ') 'A SOCKS proxy is passed as socks'
+Assert-Equal 0 (@(ConvertTo-SdkManagerProxyArguments '')).Count 'No proxy means no proxy options'
+$savedProxyVars = @{}
+foreach ($v in @('ANDROID_SDK_INSTALLER_PROXY', 'HTTPS_PROXY', 'HTTP_PROXY')) { $savedProxyVars[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+try {
+    $env:ANDROID_SDK_INSTALLER_PROXY = 'http://p:9'
+    $sdkArgs = @(Get-SdkManagerArguments -SdkRoot 'C:\Android' -Arguments @('platforms;android-36', ''))
+    Assert-Equal '--sdk_root=C:\Android' $sdkArgs[0] 'Every sdkmanager call starts with --sdk_root'
+    Assert-True ($sdkArgs -contains '--proxy_port=9') 'The configured proxy reaches sdkmanager'
+    Assert-Equal 'platforms;android-36' $sdkArgs[-1] 'Package ids follow the options and blanks are dropped'
+    $env:ANDROID_SDK_INSTALLER_PROXY = 'none'
+    $env:HTTPS_PROXY = 'http://x:1'
+    Assert-Equal 1 (@(Get-SdkManagerArguments -SdkRoot 'C:\Android')).Count 'ANDROID_SDK_INSTALLER_PROXY=none turns the proxy off'
+} finally {
+    foreach ($v in $savedProxyVars.Keys) { [Environment]::SetEnvironmentVariable($v, $savedProxyVars[$v], 'Process') }
+}
+Assert-Equal 'C:\Android\cmake\3.22.1' (Get-SdkPackageFolderPath -SdkRoot 'C:\Android' -Package 'cmake;3.22.1') 'The CMake package folder is the version folder'
+Assert-Equal 'C:\Android\ndk\27.0.12077973' (Get-SdkPackageFolderPath -SdkRoot 'C:\Android' -Package 'ndk;27.0.12077973') 'The NDK package folder is the version folder'
+Assert-Equal 'C:\Android\system-images\android-36\google_apis\x86_64' (Get-SdkPackageFolderPath -SdkRoot 'C:\Android' -Package 'system-images;android-36;google_apis;x86_64') 'A system image folder follows the package id'
+Assert-Equal '' (Get-SdkPackageFolderPath -SdkRoot 'C:\Android' -Package 'cmdline-tools;latest') 'The running command-line tools are never cleared'
+Assert-True ($scriptText -match 'Initialize-SdkManagerEnvironment -SdkRoot') 'sdkmanager runs with a repaired process environment'
+Assert-True ($scriptText -match 'Remove-PartialSdkPackageFolder') 'Half-finished package folders are cleared before a retry'
+Assert-True ($scriptText -notmatch '@\("--sdk_root=\$SdkRoot", ''--') 'No sdkmanager call bypasses Get-SdkManagerArguments'
 
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 

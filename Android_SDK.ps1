@@ -65,7 +65,7 @@ if ($PrintShellEnv) {
     Update-CallerProcessEnvironment -EmitAssignments
     exit 0
 }
-$script:InstallerVersion = '2.1.0'
+$script:InstallerVersion = '2.2.0'
 $script:SdkRootOverride = $SdkRoot
 $script:DefaultSdkRoot = 'C:\Android'
 $script:SdkRoot = 'C:\Android'
@@ -559,6 +559,10 @@ function Resolve-AndroidSdkRoot {
             if ($answer -ieq 'Y') { $target = $existing }
         }
     }
+    if ($target -match '\s') {
+        # The NDK, CMake, and several Gradle tasks break on an SDK path with spaces.
+        Write-Host "[!] The Android SDK path contains a space ($target). NDK and CMake builds often fail there; prefer a path such as C:\Android (-SdkRoot)." -ForegroundColor Yellow
+    }
     $script:SdkRoot = $target
     $script:SdkRootResolved = $true
     return $script:SdkRoot
@@ -572,8 +576,8 @@ function Get-SdkPackageManagerHint {
         [string]$Arguments = ''
     )
     # Only name a tool that exists, or a repair instruction points at a path nobody can run.
-    if ($SdkManager -and (Test-Path -LiteralPath $SdkManager -PathType Leaf)) { return ("`"$SdkManager`" --sdk_root=$SdkRoot $Arguments").Trim() }
-    if ($AndroidCli -and (Test-Path -LiteralPath $AndroidCli -PathType Leaf)) { return ("`"$AndroidCli`" --sdk=$SdkRoot sdk $Arguments").Trim() }
+    if ($SdkManager -and (Test-Path -LiteralPath $SdkManager -PathType Leaf)) { return ("`"$SdkManager`" `"--sdk_root=$SdkRoot`" $Arguments").Trim() }
+    if ($AndroidCli -and (Test-Path -LiteralPath $AndroidCli -PathType Leaf)) { return ("`"$AndroidCli`" `"--sdk=$SdkRoot`" sdk $Arguments").Trim() }
     return "the Android SDK command-line tools $Arguments".Trim()
 }
 
@@ -2246,6 +2250,152 @@ function Get-SdkLicenseAnswers {
     return $answers
 }
 
+function ConvertTo-SdkManagerProxyArguments {
+    # sdkmanager ignores the Windows/system proxy and HTTPS_PROXY. Behind a proxy it simply sits on
+    # "Loading package information..." and then fails, so the proxy is passed explicitly.
+    param([AllowEmptyString()][string]$ProxyUrl = '')
+    if ([string]::IsNullOrWhiteSpace($ProxyUrl)) { return @() }
+    $text = $ProxyUrl.Trim().Trim([char]'"')
+    if ($text -notmatch '^[A-Za-z][A-Za-z0-9+.\-]*://') { $text = 'http://' + $text }
+    $uri = $null
+    if (-not [Uri]::TryCreate($text, [UriKind]::Absolute, [ref]$uri)) { return @() }
+    if ([string]::IsNullOrWhiteSpace($uri.Host)) { return @() }
+    $type = 'http'
+    if ($uri.Scheme -imatch '^socks') { $type = 'socks' }
+    $port = $uri.Port
+    if ($port -le 0) { if ($type -eq 'socks') { $port = 1080 } else { $port = 80 } }
+    return @("--proxy=$type", "--proxy_host=$($uri.Host)", "--proxy_port=$port")
+}
+
+function Get-SdkManagerProxyArguments {
+    $candidates = @(
+        $env:ANDROID_SDK_INSTALLER_PROXY,
+        $env:HTTPS_PROXY, $env:https_proxy,
+        $env:HTTP_PROXY, $env:http_proxy
+    )
+    foreach ($candidate in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+        if ($candidate -imatch '^(none|off|direct)$') { return @() }
+        $parsed = @(ConvertTo-SdkManagerProxyArguments $candidate)
+        if ($parsed.Count -gt 0) { return $parsed }
+    }
+    # Fall back to the Windows (Internet Options) proxy, which Java does not read on its own.
+    try {
+        $target = [Uri]'https://dl.google.com/android/repository/repository2-3.xml'
+        $system = [Net.WebRequest]::GetSystemWebProxy()
+        if ($null -ne $system -and -not $system.IsBypassed($target)) {
+            $proxyUri = $system.GetProxy($target)
+            if ($null -ne $proxyUri -and $proxyUri.Host -and ($proxyUri.Host -ine $target.Host)) {
+                return @(ConvertTo-SdkManagerProxyArguments $proxyUri.AbsoluteUri)
+            }
+        }
+    } catch { }
+    return @()
+}
+
+function Get-SdkManagerArguments {
+    # Every sdkmanager call starts with the same options, so no call site forgets the SDK root or
+    # the proxy.
+    param([Parameter(Mandatory = $true)][string]$SdkRoot, [string[]]$Arguments = @())
+    return @("--sdk_root=$SdkRoot") + @(Get-SdkManagerProxyArguments) + @($Arguments | Where-Object { $null -ne $_ -and "$_" -ne '' })
+}
+
+function Test-LooksLikeSdkRoot {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
+    foreach ($child in @('platform-tools', 'platforms', 'build-tools', 'cmdline-tools', 'licenses')) {
+        if (Test-Path -LiteralPath (Join-Path $Path $child) -PathType Container) { return $true }
+    }
+    return $false
+}
+
+function Initialize-SdkManagerEnvironment {
+    # sdkmanager.bat and the Java code behind it read several variables from the process. Each of
+    # the cases below makes it fail before it does anything useful:
+    #  - ANDROID_SDK_HOME pointing at the SDK itself ("ANDROID_SDK_HOME is set to the root of your SDK")
+    #  - ANDROID_HOME and ANDROID_SDK_ROOT pointing at different folders
+    #  - JAVA_HOME missing, invalid ("JAVA_HOME is set to an invalid directory"), or an old JDK
+    #    (UnsupportedClassVersionError, because current command-line tools need JDK 17+)
+    param([Parameter(Mandatory = $true)][string]$SdkRoot)
+    $root = Normalize-PathEntry $SdkRoot
+    $env:ANDROID_HOME = $root
+    $env:ANDROID_SDK_ROOT = $root
+
+    $sdkHome = Normalize-PathEntry ([string]$env:ANDROID_SDK_HOME)
+    if ($sdkHome -and (($sdkHome -ieq $root) -or (Test-LooksLikeSdkRoot $sdkHome))) {
+        Write-Host "[!] ANDROID_SDK_HOME points at an Android SDK ($sdkHome). sdkmanager refuses to run that way, so it is ignored for this run." -ForegroundColor Yellow
+        Write-Host '    ANDROID_SDK_HOME is meant to be the parent of the .android settings folder; remove it from the system environment variables.' -ForegroundColor Gray
+        Remove-Item -LiteralPath 'Env:\ANDROID_SDK_HOME' -ErrorAction SilentlyContinue
+    }
+
+    $javaHome = Normalize-PathEntry ([string]$env:JAVA_HOME)
+    $javaOk = $javaHome -and (Test-Path -LiteralPath (Join-Path $javaHome 'bin\java.exe') -PathType Leaf)
+    $jdk = $null
+    try { $jdk = Get-JdkInfo } catch { $jdk = $null }
+    if ($jdk -and $jdk.Ready -and ((-not $javaOk) -or ($javaHome -ine (Normalize-PathEntry $jdk.JavaHome)))) {
+        $env:JAVA_HOME = $jdk.JavaHome
+        $javaHome = $jdk.JavaHome
+        $javaOk = $true
+    } elseif ($javaHome -and -not $javaOk) {
+        # A stale JAVA_HOME makes sdkmanager.bat stop at once; without it, java.exe from PATH is used.
+        Write-Host "[!] JAVA_HOME ($javaHome) has no bin\java.exe, so it is ignored for this run." -ForegroundColor Yellow
+        Remove-Item -LiteralPath 'Env:\JAVA_HOME' -ErrorAction SilentlyContinue
+    }
+    if ($javaOk) {
+        $javaBin = Join-Path $javaHome 'bin'
+        $rest = @(([string]$env:Path) -split ';' | Where-Object { $_.Trim() -and ((Normalize-PathEntry $_) -ine $javaBin) })
+        $env:Path = (@($javaBin) + $rest) -join ';'
+    }
+}
+
+function Clear-SdkManagerScratch {
+    # A run that was interrupted (Ctrl+C, closed window, lost network) leaves sdkmanager's own
+    # download scratch behind, and the next run then fails with "Failed to read or create install
+    # properties file" or reuses a corrupt partial archive.
+    param([Parameter(Mandatory = $true)][string]$SdkRoot)
+    foreach ($name in @('.temp', '.downloadIntermediates')) {
+        $path = Join-Path $SdkRoot $name
+        if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
+        try {
+            if (((Get-Date) - (Get-Item -LiteralPath $path).LastWriteTime).TotalMinutes -lt 30) { continue }
+            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+            Write-Host "    Removed stale sdkmanager scratch folder: $path" -ForegroundColor DarkGray
+        } catch { }
+    }
+}
+
+function Get-SdkPackageFolderPath {
+    # The folder sdkmanager installs a package into. Used to clear a half-finished copy first.
+    param([string]$SdkRoot, [string]$Package)
+    $marker = Get-SdkPackageMarkerPath -SdkRoot $SdkRoot -Package $Package
+    if ([string]::IsNullOrWhiteSpace($marker)) { return '' }
+    $folder = Split-Path -Parent $marker
+    if ($Package -imatch '^cmake;') { $folder = Split-Path -Parent $folder }
+    if ($Package -imatch '^cmdline-tools;') { return '' }
+    return $folder
+}
+
+function Remove-PartialSdkPackageFolder {
+    # sdkmanager does not repair a folder that exists without its files: it installs the package
+    # into "<name>-2" instead ("Observed package id ... in inconsistent location") or fails outright.
+    # A folder without its marker file is an interrupted download, so it is removed before a retry.
+    param([string]$SdkRoot, [string]$Package)
+    $folder = Get-SdkPackageFolderPath -SdkRoot $SdkRoot -Package $Package
+    if ([string]::IsNullOrWhiteSpace($folder) -or -not (Test-Path -LiteralPath $folder -PathType Container)) { return $false }
+    if (Test-SdkPackagePresent -SdkRoot $SdkRoot -Package $Package) { return $false }
+    $rootFull = [IO.Path]::GetFullPath((Normalize-PathEntry $SdkRoot)).TrimEnd('\', '/')
+    $folderFull = [IO.Path]::GetFullPath($folder).TrimEnd('\', '/')
+    if ($folderFull -ieq $rootFull -or -not $folderFull.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    try {
+        Remove-Item -LiteralPath $folderFull -Recurse -Force -ErrorAction Stop
+        Write-Host "    Removed an incomplete copy of $Package before reinstalling it: $folderFull" -ForegroundColor Yellow
+        return $true
+    } catch {
+        Write-Warning "An incomplete copy of $Package could not be removed ($folderFull): $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Get-SdkLicenseStatusFromText {
     param([AllowNull()][AllowEmptyString()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return 'Unknown' }
@@ -2266,7 +2416,8 @@ function Test-SdkLicensesAccepted {
     if ([string]::IsNullOrWhiteSpace($SdkManager) -or -not (Test-Path -LiteralPath $SdkManager -PathType Leaf)) { return $false }
     # "n" answers keep a verification run from accepting anything on the user's behalf and stop it
     # from waiting forever on a prompt whose text is captured instead of displayed.
-    $check = Invoke-ExternalCapture -Path $SdkManager -ArgumentList @("--sdk_root=$SdkRoot", '--licenses') -Answers (Get-SdkLicenseAnswers 'n')
+    Initialize-SdkManagerEnvironment -SdkRoot $SdkRoot
+    $check = Invoke-ExternalCapture -Path $SdkManager -ArgumentList (Get-SdkManagerArguments -SdkRoot $SdkRoot -Arguments @('--licenses')) -Answers (Get-SdkLicenseAnswers 'n')
     $text = (@($check.Output | ForEach-Object { $_.ToString() }) -join "`n")
     $status = Get-SdkLicenseStatusFromText $text
     if ($status -eq 'Unknown') { return ($check.ExitCode -eq 0) }
@@ -2318,7 +2469,8 @@ function Accept-SdkLicenses {
         return $true
     }
 
-    $licenseArgs = @("--sdk_root=$SdkRoot", '--licenses')
+    Initialize-SdkManagerEnvironment -SdkRoot $SdkRoot
+    $licenseArgs = @(Get-SdkManagerArguments -SdkRoot $SdkRoot -Arguments @('--licenses'))
     $licensesRoot = Join-Path $SdkRoot 'licenses'
     $recorded = @(Get-ChildItem -LiteralPath $licensesRoot -File -ErrorAction SilentlyContinue)
 
@@ -2427,7 +2579,8 @@ function Get-AvailableSdkPackages {
     $managerUsable = [bool]($SdkManager -and (Test-Path -LiteralPath $SdkManager -PathType Leaf))
     $cliUsable = [bool]($AndroidCli -and (Test-Path -LiteralPath $AndroidCli -PathType Leaf))
     if ($managerUsable) {
-        $catalogResult = Invoke-ExternalCapture -Path $SdkManager -ArgumentList @("--sdk_root=$SdkRoot", '--list')
+        Initialize-SdkManagerEnvironment -SdkRoot $SdkRoot
+        $catalogResult = Invoke-ExternalCapture -Path $SdkManager -ArgumentList (Get-SdkManagerArguments -SdkRoot $SdkRoot -Arguments @('--list'))
         $output = @($catalogResult.Output | ForEach-Object { $_.ToString() })
         if ($catalogResult.ExitCode -ne 0) {
             Write-Warning "Could not read the SDK package catalog (sdkmanager exit code $($catalogResult.ExitCode)). Optional NDK/CMake packages may be skipped."
@@ -2520,32 +2673,62 @@ function Install-SdkPackages {
     if ($wanted.Count -eq 0) { return 0 }
     $cliUsable = [bool]($AndroidCli -and (Test-Path -LiteralPath $AndroidCli -PathType Leaf))
     $managerUsable = [bool]($SdkManager -and (Test-Path -LiteralPath $SdkManager -PathType Leaf))
+    if (-not $managerUsable -and -not $cliUsable) {
+        Write-Warning 'Neither sdkmanager.bat nor the Android CLI is available, so no SDK package can be installed.'
+        return 1
+    }
+    # A half-finished copy of a package makes sdkmanager install it into "<name>-2" or fail, and a
+    # stale scratch folder breaks the next download, so both are cleared first.
+    Clear-SdkManagerScratch -SdkRoot $SdkRoot
+    foreach ($package in $wanted) { $null = Remove-PartialSdkPackageFolder -SdkRoot $SdkRoot -Package $package }
+    Initialize-SdkManagerEnvironment -SdkRoot $SdkRoot
     # Without a console an unattended prompt would hang forever. Piping answers is only allowed when
     # the user already accepted every license, so nothing new is agreed on their behalf.
     $answers = @()
     if ((-not (Test-InteractiveConsoleHost)) -and $script:AcceptAllLicensesGranted) { $answers = @(Get-SdkLicenseAnswers 'y' 8) }
     $lastCode = 1
-    if ($cliUsable) {
-        $cliPackages = @($wanted | ForEach-Object { $_ -replace ';', '/' })
-        Write-Host "[*] Installing with Android CLI: $($cliPackages -join ', ')" -ForegroundColor Yellow
-        $cliArgs = @("--sdk=$SdkRoot", 'sdk', 'install') + $cliPackages
-        $lastCode = Invoke-ExternalInteractive -Path $AndroidCli -ArgumentList $cliArgs -Answers $answers
-        if ($lastCode -eq 0) { return 0 }
-        # The CLI reports errors that do not invalidate the transfer (deprecation notices, a package
-        # it just wrote), so only what is genuinely missing is retried - and only with sdkmanager.
+    # sdkmanager comes first: its options, exit codes, and license prompts are documented and stable.
+    # The Android CLI is only a fallback when sdkmanager is missing or could not finish the job.
+    if ($managerUsable) {
+        Write-Host "[*] Installing with sdkmanager: $($wanted -join ', ')" -ForegroundColor Yellow
+        $managerArgs = @(Get-SdkManagerArguments -SdkRoot $SdkRoot -Arguments $wanted)
+        $lastCode = Invoke-ExternalInteractive -Path $SdkManager -ArgumentList $managerArgs -Answers $answers
         $remaining = @($wanted | Where-Object { -not (Test-SdkPackagePresent -SdkRoot $SdkRoot -Package $_) })
         if ($remaining.Count -eq 0) {
-            Write-Host "    The Android CLI returned $lastCode, but every requested package is present in $SdkRoot." -ForegroundColor Gray
+            if ($lastCode -ne 0) { Write-Host "    sdkmanager returned $lastCode, but every requested package is present in $SdkRoot." -ForegroundColor Gray }
             return 0
         }
-        if (-not $managerUsable) { return $lastCode }
-        Write-Host "[!] The Android CLI returned $lastCode. Retrying the missing packages with sdkmanager: $($remaining -join ', ')" -ForegroundColor Yellow
+        if ($lastCode -eq 0) {
+            # sdkmanager can exit 0 after printing "Failed to find package"; the files decide.
+            Write-Host "[!] sdkmanager finished, but these packages are not on disk: $($remaining -join ', ')" -ForegroundColor Yellow
+            $lastCode = 1
+        }
+        Write-SdkManagerFailureHint -SdkRoot $SdkRoot
+        if (-not $cliUsable) { return $lastCode }
+        Write-Host "[!] Retrying the missing packages with the Android CLI: $($remaining -join ', ')" -ForegroundColor Yellow
         $wanted = $remaining
     }
-    if (-not $managerUsable) { return $lastCode }
-    Write-Host "[*] Installing with sdkmanager: $($wanted -join ', ')" -ForegroundColor Yellow
-    $managerArgs = @("--sdk_root=$SdkRoot") + $wanted
-    return (Invoke-ExternalInteractive -Path $SdkManager -ArgumentList $managerArgs -Answers $answers)
+    $cliPackages = @($wanted | ForEach-Object { $_ -replace ';', '/' })
+    Write-Host "[*] Installing with Android CLI: $($cliPackages -join ', ')" -ForegroundColor Yellow
+    $cliArgs = @("--sdk=$SdkRoot", 'sdk', 'install') + $cliPackages
+    $lastCode = Invoke-ExternalInteractive -Path $AndroidCli -ArgumentList $cliArgs -Answers $answers
+    $remaining = @($wanted | Where-Object { -not (Test-SdkPackagePresent -SdkRoot $SdkRoot -Package $_) })
+    if ($remaining.Count -eq 0) {
+        if ($lastCode -ne 0) { Write-Host "    The Android CLI returned $lastCode, but every requested package is present in $SdkRoot." -ForegroundColor Gray }
+        return 0
+    }
+    if ($lastCode -eq 0) { $lastCode = 1 }
+    return $lastCode
+}
+
+function Write-SdkManagerFailureHint {
+    # The usual reasons an sdkmanager install fails on Windows, so the user is not left guessing.
+    param([string]$SdkRoot)
+    Write-Host '    Common causes when sdkmanager fails:' -ForegroundColor Gray
+    Write-Host '      - No internet, or a proxy: set ANDROID_SDK_INSTALLER_PROXY=http://host:port (or HTTPS_PROXY) and retry.' -ForegroundColor Gray
+    Write-Host '      - JAVA_HOME pointing at an old JDK: the command-line tools need JDK 17 or newer.' -ForegroundColor Gray
+    Write-Host "      - Antivirus locking files under $SdkRoot, or too little free disk space." -ForegroundColor Gray
+    Write-Host '      - An unaccepted license: run the license step again and answer y.' -ForegroundColor Gray
 }
 
 function Get-LatestVersionFolder {
@@ -2830,6 +3013,7 @@ function New-AndroidAvd {
 
     # avdmanager reads these variables. Pointing them at the signed-in user's profile keeps the AVD
     # visible to the user even when this session runs elevated for a different administrator.
+    Initialize-SdkManagerEnvironment -SdkRoot $script:SdkRoot
     $savedUserHome = $env:ANDROID_USER_HOME
     $savedAvdHome = $env:ANDROID_AVD_HOME
     $savedSdkHome = $env:ANDROID_SDK_HOME
@@ -3186,7 +3370,7 @@ function Install-AndroidSdk {
         if ($nativeWanted.Count -eq 0) { Write-Host 'NDK/CMake: not offered by the package catalog, so nothing was attempted.' -ForegroundColor Gray }
         if ($partialFolders.Count -gt 0) {
             Write-Host "Incomplete package folders were ignored, not advertised: $($partialFolders -join ', ')" -ForegroundColor Yellow
-            Write-Host '    Delete those folders before a retry, or the package manager may call them installed.' -ForegroundColor Gray
+            Write-Host '    The next run of this option removes them before reinstalling those packages.' -ForegroundColor Gray
         }
         if ($backup) { Write-Host "Previous command-line tools backup: $backup" -ForegroundColor Gray }
         Write-Host 'JAVA_HOME, ANDROID_HOME, ANDROID_SDK_ROOT, and Machine PATH have been configured.' -ForegroundColor Green
