@@ -234,6 +234,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Android_SDK.ps1 `
 | `ANDROID_SDK_INSTALLER_EMULATOR_PATH=Y` / `N` | অপশন ৪-এ Emulator PATH-এ যোগ করবে কি না; না দিলে আনঅ্যাটেনডেড রানে PATH বদলায় না |
 | `ANDROID_SDK_INSTALLER_NO_AVD=1` | Emulator ইনস্টল করবে কিন্তু AVD তৈরি করবে না |
 | `ANDROID_SDK_INSTALLER_NO_PROGRESS=1` | ইনলাইন প্রোগ্রেস বারের বদলে PowerShell-এর নিজস্ব বার |
+| `ANDROID_SDK_INSTALLER_PROXY=http://host:port` | sdkmanager-এর জন্য প্রক্সি (`none` দিলে প্রক্সি বন্ধ) |
 | `ANDROID_SDK_INSTALLER_NO_CACHE=1` | ক্যাশ করা package catalog ও command-line tools build ব্যবহার করবে না |
 | `ANDROID_SDK_INSTALLER_CMDLINE_TOOLS_BUILD` | নির্দিষ্ট command-line tools build পিন করে |
 | `ANDROID_SDK_INSTALLER_CMAKE_MAJOR` | CMake-এর major version (ডিফল্ট 3) |
@@ -292,8 +293,15 @@ android sdk list
 `ANDROID_SDK_INSTALLER_FLUTTER_SOURCE` সেট করুন।
 
 **লাইসেন্স সংক্রান্ত ব্যর্থতা** — অপশন ১ আবার চালিয়ে `Y` দিন, অথবা নিজে চালান:
-`sdkmanager --sdk_root=C:\Android --licenses`। অসম্পূর্ণ প্যাকেজ ফোল্ডার থাকলে (অপশন ৩ দেখায়)
-সেগুলো মুছে আবার চেষ্টা করুন।
+`sdkmanager --sdk_root=C:\Android --licenses`। অসম্পূর্ণ প্যাকেজ ফোল্ডার (মাঝপথে থেমে যাওয়া ডাউনলোড)
+এবং sdkmanager-এর পুরোনো `.temp` ফোল্ডার এখন পরের রানে নিজে থেকেই মুছে আবার ইনস্টল হয়।
+
+**sdkmanager আটকে থাকে / ডাউনলোড ব্যর্থ** — sdkmanager Windows-এর প্রক্সি সেটিং নিজে পড়ে না।
+ইনস্টলার এখন `ANDROID_SDK_INSTALLER_PROXY`, `HTTPS_PROXY`/`HTTP_PROXY` অথবা Windows-এর প্রক্সি
+থেকে `--proxy`, `--proxy_host`, `--proxy_port` নিজেই যোগ করে। প্রক্সি বন্ধ রাখতে
+`ANDROID_SDK_INSTALLER_PROXY=none` দিন। এছাড়া sdkmanager চালানোর আগে ইনস্টলার নিজে ঠিক করে নেয়:
+ভুল/পুরোনো `JAVA_HOME` (JDK 17+ লাগে), SDK-তে পয়েন্ট করা `ANDROID_SDK_HOME`, এবং
+`ANDROID_HOME` ও `ANDROID_SDK_ROOT`-এর অমিল।
 
 **কমান্ড পাওয়া যাচ্ছে না (`java`, `adb`, `flutter`, `emulator`)** — `Run.bat` খুলে চালালেই ইতিমধ্যে ইনস্টল থাকা JDK-এর জন্য `JAVA_HOME` ও `PATH` স্বয়ংক্রিয়ভাবে সিঙ্ক হয়ে যায়; অথবা অপশন ৩ চালিয়ে Enter (`Y`) চাপলে ডাউনলোড ছাড়াই মিসিং `JAVA_HOME` / `ANDROID_HOME` / `FLUTTER_ROOT` ও `PATH` ঠিক হয়ে যায়। এরপর নতুন টার্মিনাল খুলে যাচাই করুন। `emulator` শুধু অপশন ৪-এ যোগ হয়।
 
