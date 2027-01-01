@@ -519,6 +519,8 @@ function Install-AndroidSdk {
         }
         if ($backup) { Write-Host "Previous command-line tools backup: $backup" -ForegroundColor Gray }
         Write-Host 'JAVA_HOME, ANDROID_HOME, ANDROID_SDK_ROOT, and PATH have been configured.' -ForegroundColor Green
+        $refresh = Join-Path (Split-Path -Parent $PSScriptRoot) 'RefreshEnv.cmd'
+        Write-Host "Terminals that are already open do not see these. In Command Prompt run: call `"$refresh`"" -ForegroundColor Yellow
         Write-Host 'Open a new terminal before building.' -ForegroundColor Yellow
     } finally {
         if ($work -and (Test-Path -LiteralPath $work -PathType Container)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }

@@ -371,3 +371,11 @@ Git ডাউনলোড করে সেগুলোর নিজস্ব ল
 - Command-line tools Google-এর SDK repository manifest-এর checksum দিয়ে যাচাই হয়। checksum না পেলে আগে জিজ্ঞেস করে (ডিফল্ট No); unattended run থেমে যায়, যদি না `ANDROID_SDK_INSTALLER_ALLOW_UNVERIFIED=1` দেওয়া থাকে।
 - প্রকাশিত বা pinned SHA-256 ছাড়া কোনো JDK বা Git ডাউনলোড ইনস্টল হয় না।
 - নিজের অ্যাকাউন্ট থেকে সাধারণভাবে `Run.bat` চালান। নতুন entry যে অ্যাকাউন্ট চালায় তার User `PATH`-এ যায়, তাই PC-র অন্য অ্যাকাউন্ট (এবং SYSTEM deployment) সেগুলো পায় না।
+
+## খোলা টার্মিনালে `JAVA_HOME is not set`
+
+আগে থেকে খোলা টার্মিনাল বা IDE নতুন variable পায় না। সেটি আবার চালু করুন, অথবা Command Prompt-এ এটি চালিয়ে `gradlew` আবার দিন:
+
+```bat
+call "C:\path\to\Android-SDK-Installer\RefreshEnv.cmd"
+```

@@ -261,3 +261,11 @@ action through `sdkmanager --licenses`, never something the installer does witho
 - The command-line tools are checked against the checksum in Google's SDK repository manifest. If no checksum is found, the installer asks first (default No); unattended runs stop unless `ANDROID_SDK_INSTALLER_ALLOW_UNVERIFIED=1`.
 - A JDK or Git download without a published or pinned SHA-256 is not installed.
 - Run `Run.bat` normally from your own account. New entries go to the User `PATH` of the account that started it, so other accounts on the PC (and SYSTEM deployments) do not get them.
+
+## `JAVA_HOME is not set` in an open terminal
+
+An already open terminal or IDE does not receive new variables. Restart it, or run this in Command Prompt, then retry `gradlew`:
+
+```bat
+call "C:\path\to\Android-SDK-Installer\RefreshEnv.cmd"
+```
