@@ -269,3 +269,7 @@ An already open terminal or IDE does not receive new variables. Restart it, or r
 ```bat
 call "C:\path\to\Android-SDK-Installer\RefreshEnv.cmd"
 ```
+
+## One-command setup
+
+Run `Setup.cmd` once (approve the administrator prompt and the SDK licenses). Then close every VS Code, Android Studio, and terminal window, reopen, and run `gradlew assembleRelease` in your project.

@@ -379,3 +379,7 @@ Git ডাউনলোড করে সেগুলোর নিজস্ব ল
 ```bat
 call "C:\path\to\Android-SDK-Installer\RefreshEnv.cmd"
 ```
+
+## এক কমান্ডে সেটআপ
+
+`Setup.cmd` একবার চালান (administrator অনুমতি ও SDK license-এ সম্মতি দিন)। তারপর সব VS Code, Android Studio ও টার্মিনাল বন্ধ করে আবার খুলে প্রজেক্টে `gradlew assembleRelease` দিন।

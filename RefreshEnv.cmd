@@ -10,4 +10,9 @@ if not exist "%JAVA_HOME%\bin\java.exe" (
     echo JAVA_HOME points to a folder without java.exe: "%JAVA_HOME%". Run "%~dp0Run.bat" and choose option 1.
     exit /b 1
 )
+if not exist "%ANDROID_HOME%\platform-tools\adb.exe" (
+    echo The Android SDK was not found. ANDROID_HOME="%ANDROID_HOME%". Run "%~dp0Setup.cmd".
+    exit /b 1
+)
 echo JAVA_HOME=%JAVA_HOME%
+echo ANDROID_HOME=%ANDROID_HOME%

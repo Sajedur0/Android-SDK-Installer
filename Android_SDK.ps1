@@ -14,7 +14,10 @@ param(
     # system-images;android-36;google_apis;x86_64. Left empty, a host-ABI default is used.
     [string]$SystemImage = '',
     # Internal helper flag used by Run.bat to propagate updated variables and PATH to cmd.exe.
-    [switch]$PrintShellEnv
+    [switch]$PrintShellEnv,
+    # Runs one menu option and exits. Setup.cmd uses 1. A parameter survives the UAC hop,
+    # which an environment variable does not.
+    [ValidateSet('', '1', '2', '3', '4', '5')][string]$Choice = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -129,6 +132,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     if ($script:FlutterRootOverride) { $elevationArgs += " -FlutterRoot `"$($script:FlutterRootOverride.Replace('"', ''))`"" }
     if ($script:AvdNameOverride) { $elevationArgs += " -AvdName `"$($script:AvdNameOverride.Replace('"', ''))`"" }
     if ($script:SystemImageOverride) { $elevationArgs += " -SystemImage `"$($script:SystemImageOverride.Replace('"', ''))`"" }
+    if ($Choice) { $elevationArgs += " -Choice $Choice" }
     try {
         $elevated = Start-Process -FilePath $powerShellExe -ArgumentList $elevationArgs -Verb RunAs -Wait -PassThru
         Update-CallerProcessEnvironment
@@ -154,6 +158,7 @@ foreach ($module in @('Common.ps1', 'Environment.ps1', 'Prerequisites.ps1', 'Tra
 Clear-StaleInstallerWorkDirs
 # An unattended run selects its step through the environment and then leaves the menu on its own.
 $pendingChoice = [string]$env:ANDROID_SDK_INSTALLER_CHOICE
+if ($Choice) { $pendingChoice = $Choice }
 if ($pendingChoice.Trim() -ne '3') {
     try {
         $movedEntries = @(Move-ToolEntriesToUserPath)
@@ -205,4 +210,5 @@ while ($true) {
         }
         default { Write-Host 'Invalid choice. Enter 1, 2, 3, 4, 5, or 0.' -ForegroundColor Red; Start-Sleep -Seconds 1 }
     }
+    if ($Choice) { exit [int]($script:FailureCount -gt 0) }
 }
