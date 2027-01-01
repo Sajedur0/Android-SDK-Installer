@@ -49,7 +49,7 @@ $wanted = @(
     'Get-WebExceptionStatusCode', 'Get-CmdlineToolsDownloadUrl',
     'Expand-ZipWithProgress', 'Expand-ArchiveWithProgress', 'Copy-TreeWithProgress', 'Copy-FileWithProgress',
     'Get-SdkLicenseAnswers', 'Get-SdkLicenseStatusFromText', 'Get-SdkLicenseFileHashes', 'Write-SdkLicenseFiles',
-    'Normalize-PathEntry', 'Test-UserWritableToolPath', 'Move-ToolEntriesToUserPath', 'ConvertFrom-SdkRepositoryXml', 'Get-ShortHash', 'Get-RawPathVariable', 'Set-RawPathVariable', 'Add-PathEntry',
+    'Normalize-PathEntry', 'Test-UserWritableToolPath', 'Get-JavaEnvironmentProblems', 'Confirm-JavaEnvironment', 'Move-ToolEntriesToUserPath', 'ConvertFrom-SdkRepositoryXml', 'Get-ShortHash', 'Get-RawPathVariable', 'Set-RawPathVariable', 'Add-PathEntry',
     'Refresh-ProcessPath', 'Broadcast-EnvironmentChange', 'Set-JavaEnvironment',
     'Get-EffectiveScopePathEntries', 'Get-PathEntryScopes', 'Find-EnvironmentPathExecutable',
     'Get-CheckEnvironmentVariable', 'Get-EffectiveCheckValue', 'Test-JavaPathConfigured', 'Repair-JavaEnvironmentIfNeeded',

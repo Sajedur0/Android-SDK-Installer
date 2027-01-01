@@ -328,6 +328,7 @@ function Install-AndroidSdk {
     Write-Host "[Step 1/4] Java SDK: Eclipse Temurin JDK $script:JdkMinMajor" -ForegroundColor Cyan
     # Automatically install Temurin JDK 17 when no JDK inside the supported range is present.
     Ensure-Jdk -AutoInstall
+    Confirm-JavaEnvironment -JavaHome $env:JAVA_HOME
 
     Write-Host ''
     Write-Host '[Step 2/4] Android command-line tools (latest Google release)' -ForegroundColor Cyan

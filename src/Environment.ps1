@@ -272,3 +272,35 @@ function Grant-OriginalUserModifyAccess {
     $code = Invoke-ExternalToHost -Path $icacls -ArgumentList $icaclsArgs
     if ($code -ne 0) { Write-Warning "Could not grant modify access to the signed-in user for $Path (icacls exit code $code)." }
 }
+
+function Get-JavaEnvironmentProblems {
+    # Reads back what a new terminal will actually get, not what this session holds in memory.
+    $problems = @()
+    foreach ($scope in @('Machine', 'User')) {
+        $value = [string][Environment]::GetEnvironmentVariable('JAVA_HOME', $scope)
+        # An elevated session may belong to another account, whose User scope is not the one to check.
+        if (($scope -eq 'User') -and [string]::IsNullOrWhiteSpace($value)) { continue }
+        if ([string]::IsNullOrWhiteSpace($value)) { $problems += "$scope JAVA_HOME is not set"; continue }
+        if (-not (Test-Path -LiteralPath (Join-Path $value 'bin\java.exe') -PathType Leaf)) {
+            $problems += "$scope JAVA_HOME has no bin\java.exe: $value"
+            continue
+        }
+        if (@(Get-PathEntryScopes (Join-Path $value 'bin')) -notcontains 'Machine') { $problems += "$value\bin is not in Machine PATH" }
+    }
+    return @($problems | Select-Object -Unique)
+}
+
+function Confirm-JavaEnvironment {
+    # Last step of the SDK install: JAVA_HOME and PATH must be in place, or the run is not a success.
+    param([Parameter(Mandatory = $true)][string]$JavaHome)
+    $problems = @(Get-JavaEnvironmentProblems)
+    if ($problems.Count -gt 0) {
+        Write-Host "[!] Repairing the Java environment: $($problems -join '; ')" -ForegroundColor Yellow
+        Set-JavaEnvironment -JavaHome $JavaHome
+        $problems = @(Get-JavaEnvironmentProblems)
+        if ($problems.Count -gt 0) { throw "The Java environment could not be set: $($problems -join '; ')" }
+    }
+    $code = Invoke-ExternalToHost -Path (Join-Path $JavaHome 'bin\java.exe') -ArgumentList @('-version')
+    if ($code -ne 0) { throw "java.exe under $JavaHome did not run (exit code $code)." }
+    Write-Host "[+] Java environment verified: JAVA_HOME=$JavaHome" -ForegroundColor Green
+}
