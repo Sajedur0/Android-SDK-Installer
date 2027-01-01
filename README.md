@@ -260,3 +260,4 @@ action through `sdkmanager --licenses`, never something the installer does witho
 - The Android and Flutter folders are writable by the signed-in user, so they go into the User `PATH`, never the Machine `PATH`. Entries written by earlier versions are moved on the next run.
 - The command-line tools are checked against the checksum in Google's SDK repository manifest. If no checksum is found, the installer asks first (default No); unattended runs stop unless `ANDROID_SDK_INSTALLER_ALLOW_UNVERIFIED=1`.
 - A JDK or Git download without a published or pinned SHA-256 is not installed.
+- Run `Run.bat` normally from your own account. New entries go to the User `PATH` of the account that started it, so other accounts on the PC (and SYSTEM deployments) do not get them.

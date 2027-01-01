@@ -331,7 +331,7 @@ $scriptText = $combinedText
 Assert-True ($scriptText -notmatch 'Invoke-ExternalToHost[^\r\n]*--licenses') 'License prompts are not piped through PowerShell'
 Assert-True ($scriptText -match 'function Invoke-ExternalInteractive') 'A console-attached runner is defined'
 Assert-True ($scriptText -match 'Invoke-ExternalInteractive -Path \$SdkManager -ArgumentList \$licenseArgs') 'Licenses run with the console attached'
-Assert-True ($scriptText -match "\$licenseArgs = @\(Get-SdkManagerArguments -SdkRoot \$SdkRoot -Arguments @\('--licenses'\)\)") 'The license arguments point at --licenses'
+Assert-True ($scriptText -match '\$licenseArgs = @\(Get-SdkManagerArguments -SdkRoot \$SdkRoot -Arguments @\(''--licenses''\)\)') 'The license arguments point at --licenses'
 Assert-True ($scriptText -notmatch '\|\s*Out-Host') 'Native output is no longer sent through Out-Host'
 
 # --- 9. The optional Android Emulator stays out of Machine PATH --------------

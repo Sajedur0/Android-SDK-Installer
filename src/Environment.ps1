@@ -41,6 +41,18 @@ function Test-UserWritableToolPath {
     return $false
 }
 
+function Test-OriginalUserIsInteractive {
+    # False for service accounts, and when the installer was started under an account other than the
+    # one signed in at the console: moving PATH entries there would take the tools away from the user.
+    if ($script:OriginalUserSid -match '^S-1-5-(18|19|20)$') { return $false }
+    try {
+        $name = [string](Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).UserName
+        if ([string]::IsNullOrWhiteSpace($name)) { return $true }
+        $sid = (New-Object Security.Principal.NTAccount($name)).Translate([Security.Principal.SecurityIdentifier]).Value
+        return ($sid -eq $script:OriginalUserSid)
+    } catch { return $true }
+}
+
 function Move-ToolEntriesToUserPath {
     # Migrates the Machine PATH entries written by earlier installer versions. The User PATH is
     # written first, so a failure never leaves a tool missing from both.
@@ -48,6 +60,10 @@ function Move-ToolEntriesToUserPath {
     $items = @(([string]$machine.Value) -split ';' | Where-Object { $_.Trim() })
     $moved = @($items | Where-Object { Test-UserWritableToolPath $_ })
     if ($moved.Count -eq 0) { return @() }
+    if (-not (Test-OriginalUserIsInteractive)) {
+        Write-Warning "Machine PATH still holds user-writable folders ($($moved -join ', ')). Run Run.bat from the signed-in user's own session to move them."
+        return @()
+    }
     foreach ($entry in $moved) { Add-PathEntry -Entry ([Environment]::ExpandEnvironmentVariables($entry)) -Scope 'User' }
     $kept = @($items | Where-Object { $moved -notcontains $_ })
     if (-not (Set-RawPathVariable -Scope 'Machine' -Value ($kept -join ';') -Expandable $true)) {

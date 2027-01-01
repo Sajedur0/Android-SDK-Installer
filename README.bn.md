@@ -370,3 +370,4 @@ Git ডাউনলোড করে সেগুলোর নিজস্ব ল
 - Android ও Flutter ফোল্ডারে সাধারণ user লিখতে পারে, তাই এগুলো শুধু User `PATH`-এ যায়, Machine `PATH`-এ নয়। আগের ভার্সনের entry পরের বার চালালে সরে যায়।
 - Command-line tools Google-এর SDK repository manifest-এর checksum দিয়ে যাচাই হয়। checksum না পেলে আগে জিজ্ঞেস করে (ডিফল্ট No); unattended run থেমে যায়, যদি না `ANDROID_SDK_INSTALLER_ALLOW_UNVERIFIED=1` দেওয়া থাকে।
 - প্রকাশিত বা pinned SHA-256 ছাড়া কোনো JDK বা Git ডাউনলোড ইনস্টল হয় না।
+- নিজের অ্যাকাউন্ট থেকে সাধারণভাবে `Run.bat` চালান। নতুন entry যে অ্যাকাউন্ট চালায় তার User `PATH`-এ যায়, তাই PC-র অন্য অ্যাকাউন্ট (এবং SYSTEM deployment) সেগুলো পায় না।
