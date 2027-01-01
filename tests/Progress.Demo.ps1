@@ -9,10 +9,12 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $scriptPath = Join-Path $repoRoot 'Android_SDK.ps1'
+$sourceFiles = @($scriptPath) + @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src') -Filter *.ps1 | ForEach-Object { $_.FullName })
+$combinedText = ($sourceFiles | ForEach-Object { [IO.File]::ReadAllText($_) }) -join "`n"
 $tokens = $null
 $parseErrors = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
-if (@($parseErrors).Count -gt 0) { throw "Android_SDK.ps1 has parse errors: $(($parseErrors | ForEach-Object { $_.Message }) -join '; ')" }
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($combinedText, [ref]$tokens, [ref]$parseErrors)
+if (@($parseErrors).Count -gt 0) { throw "The installer sources have parse errors: $(($parseErrors | ForEach-Object { $_.Message }) -join '; ')" }
 
 $wanted = @('Test-InstallerFlag', 'Test-InlineProgressSupported', 'Get-ProgressLineWidth',
     'Format-ByteSize', 'Format-DurationClock', 'Get-TransferPercent', 'Show-TransferProgress',

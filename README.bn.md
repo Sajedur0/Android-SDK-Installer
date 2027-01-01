@@ -76,7 +76,7 @@ Status: Java 17 OK | SDK 36 OK | Flutter OK | Emulator OK | 1 AVD(s)
    ডাউনলোড প্রায় কিছুই হয় না। CMake ডিফল্টভাবে 3.x লাইন থেকে নেওয়া হয়, কারণ CMake 4 পুরোনো
    `cmake_minimum_required(VERSION 3.4.1)` সমর্থন করে না।
 4. **এনভায়রনমেন্ট** — `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, সম্পূর্ণ NDK থাকলে
-   `ANDROID_NDK_HOME`, এবং Machine `PATH`-এ JDK-এর `bin`, `cmdline-tools\latest\bin`,
+   `ANDROID_NDK_HOME`, এবং Machine `PATH`-এ JDK-এর `bin`, এবং User `PATH`-এ `cmdline-tools\latest\bin`,
    `platform-tools`, সর্বশেষ `build-tools` ও CMake-এর `bin` যোগ হয়। `emulator` ফোল্ডার নিজে থেকে
    কখনো যোগ হয় না — সেটি অপশন ৪ করে।
 
@@ -97,7 +97,7 @@ Status: Java 17 OK | SDK 36 OK | Flutter OK | Emulator OK | 1 AVD(s)
    অথবা সরাসরি ডাউনলোড URL দিতে পারবেন।
 3. নতুন Flutter বসানোর আগে পুরোনোটি timestamped backup হিসেবে `C:\flutter.backup-...`-এ রাখা হয়।
    স্বয়ংক্রিয় ডাউনলোড প্রকাশিত SHA-256 দিয়ে যাচাই করা হয়। আপনার দেওয়া ZIP ফাইল মুছে ফেলা হয় না।
-4. `FLUTTER_ROOT` সেট হয়, `C:\flutter\bin` Machine `PATH`-এ যোগ হয়, Android SDK থাকলে
+4. `FLUTTER_ROOT` সেট হয়, `C:\flutter\bin` User `PATH`-এ যোগ হয়, Android SDK থাকলে
    Flutter-কে সেটির সাথে যুক্ত করা হয় এবং `flutter doctor -v` চালানো হয়।
 
 প্রথমবার `flutter --version` চালালে Dart SDK ও engine artifact ডাউনলোড হয় — ইনস্টলার আগেই
@@ -129,7 +129,7 @@ Status: Java 17 OK | SDK 36 OK | Flutter OK | Emulator OK | 1 AVD(s)
 3. প্রায় ৪ GB ফাঁকা জায়গা যাচাই করে, লাইসেন্সের একই প্রশ্ন করে, তারপর `platform-tools`,
    `emulator` ও system image ইনস্টল করে (আগে থেকে থাকলে বাদ)।
 4. `emulator.exe` ও `system.img` ফাইল দিয়ে যাচাই করে।
-5. জিজ্ঞেস করে `<SDK>\emulator` Machine `PATH`-এ যোগ করবে কি না — এখানে ডিফল্ট **Y**, কারণ আপনি
+5. জিজ্ঞেস করে `<SDK>\emulator` User `PATH`-এ যোগ করবে কি না — এখানে ডিফল্ট **Y**, কারণ আপনি
    নিজেই Emulator বেছেছেন। `N` দিলে PATH অপরিবর্তিত থাকে।
 6. `avdmanager` দিয়ে signed-in ব্যবহারকারীর প্রোফাইলে AVD তৈরি করে (UAC-তে অন্য অ্যাডমিন
    অ্যাকাউন্ট ব্যবহার করলেও আপনার প্রোফাইলেই), সম্ভব হলে Pixel device profile দিয়ে।
@@ -346,6 +346,7 @@ GitHub Actions (`.github/workflows/ci.yml`) প্রতিটি push/PR-এ Wi
 | ফাইল | কাজ |
 |---|---|
 | `Android_SDK.ps1` | মূল ইনস্টলার ও মেনু |
+| `src/*.ps1` | `Android_SDK.ps1` যে ফাংশনগুলো লোড করে; ফোল্ডারটি পাশে রাখতে হবে |
 | `Run.bat` | লঞ্চার; PowerShell নিজেই UAC elevation করে |
 | `tests/Progress.Tests.ps1` | হেল্পার ও regression টেস্ট (Windows PowerShell 5.1 ও 7) |
 | `tests/Progress.Demo.ps1` | ডাউনলোড ছাড়া প্রোগ্রেস বারের ডেমো |
@@ -363,3 +364,9 @@ Apache License 2.0 — পূর্ণ টেক্সট [`LICENSE`](LICENSE)-�
 Git ডাউনলোড করে সেগুলোর নিজস্ব লাইসেন্স আছে ([`NOTICE`](NOTICE)-এ উল্লেখ করা); এই রিপোজিটরির
 লাইসেন্স সেগুলোর উপর কোনো অধিকার দেয় না। Android SDK লাইসেন্স গ্রহণ সবসময় আপনার নিজের সিদ্ধান্ত —
 ইনস্টলার আলাদা অনুমতি ছাড়া তা করে না।
+
+## নিরাপত্তা
+
+- Android ও Flutter ফোল্ডারে সাধারণ user লিখতে পারে, তাই এগুলো শুধু User `PATH`-এ যায়, Machine `PATH`-এ নয়। আগের ভার্সনের entry পরের বার চালালে সরে যায়।
+- Command-line tools Google-এর SDK repository manifest-এর checksum দিয়ে যাচাই হয়। checksum না পেলে আগে জিজ্ঞেস করে (ডিফল্ট No); unattended run থেমে যায়, যদি না `ANDROID_SDK_INSTALLER_ALLOW_UNVERIFIED=1` দেওয়া থাকে।
+- প্রকাশিত বা pinned SHA-256 ছাড়া কোনো JDK বা Git ডাউনলোড ইনস্টল হয় না।

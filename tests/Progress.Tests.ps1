@@ -30,9 +30,12 @@ function Assert-True {
 
 # --- 1. The installer script must parse cleanly -----------------------------
 Write-Host "`n[1] Parsing Android_SDK.ps1" -ForegroundColor Yellow
+$sourceFiles = @($scriptPath) + @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src') -Filter *.ps1 | ForEach-Object { $_.FullName })
+# The entry script and its modules are checked as one program.
+$combinedText = ($sourceFiles | ForEach-Object { [IO.File]::ReadAllText($_) }) -join "`n"
 $tokens = $null
 $parseErrors = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($combinedText, [ref]$tokens, [ref]$parseErrors)
 Assert-Equal 0 @($parseErrors).Count 'No PowerShell parse errors'
 if (@($parseErrors).Count -gt 0) { $parseErrors | ForEach-Object { Write-Host "    line $($_.Extent.StartLineNumber): $($_.Message)" -ForegroundColor Red } }
 
@@ -46,7 +49,7 @@ $wanted = @(
     'Get-WebExceptionStatusCode', 'Get-CmdlineToolsDownloadUrl',
     'Expand-ZipWithProgress', 'Expand-ArchiveWithProgress', 'Copy-TreeWithProgress', 'Copy-FileWithProgress',
     'Get-SdkLicenseAnswers', 'Get-SdkLicenseStatusFromText', 'Get-SdkLicenseFileHashes', 'Write-SdkLicenseFiles',
-    'Normalize-PathEntry', 'Get-ShortHash', 'Get-RawPathVariable', 'Set-RawPathVariable', 'Add-PathEntry',
+    'Normalize-PathEntry', 'Test-UserWritableToolPath', 'Move-ToolEntriesToUserPath', 'ConvertFrom-SdkRepositoryXml', 'Get-ShortHash', 'Get-RawPathVariable', 'Set-RawPathVariable', 'Add-PathEntry',
     'Refresh-ProcessPath', 'Broadcast-EnvironmentChange', 'Set-JavaEnvironment',
     'Get-EffectiveScopePathEntries', 'Get-PathEntryScopes', 'Find-EnvironmentPathExecutable',
     'Get-CheckEnvironmentVariable', 'Get-EffectiveCheckValue', 'Test-JavaPathConfigured', 'Repair-JavaEnvironmentIfNeeded',
@@ -66,7 +69,7 @@ $definitions = $ast.FindAll({
     }, $true)
 $loaded = @($definitions | ForEach-Object { $_.Name })
 foreach ($name in $wanted) {
-    if ($loaded -notcontains $name) { throw "Function $name was not found in Android_SDK.ps1" }
+    if ($loaded -notcontains $name) { throw "Function $name was not found in the installer sources" }
 }
 foreach ($definition in $definitions) { Invoke-Expression $definition.Extent.Text }
 Write-Host "`n[2] Loaded helpers: $($loaded -join ', ')" -ForegroundColor Yellow
@@ -324,11 +327,11 @@ Assert-True (Test-Path -LiteralPath (Join-Path $sdkRoot 'licenses\google-gdk-lic
 
 # Regression guard: license prompts must reach the console instead of a PowerShell pipeline,
 # otherwise sdkmanager hides "Accept? (y/N)" and every license defaults to "no".
-$scriptText = Get-Content -LiteralPath $scriptPath -Raw
+$scriptText = $combinedText
 Assert-True ($scriptText -notmatch 'Invoke-ExternalToHost[^\r\n]*--licenses') 'License prompts are not piped through PowerShell'
 Assert-True ($scriptText -match 'function Invoke-ExternalInteractive') 'A console-attached runner is defined'
 Assert-True ($scriptText -match 'Invoke-ExternalInteractive -Path \$SdkManager -ArgumentList \$licenseArgs') 'Licenses run with the console attached'
-Assert-True ($scriptText -match '\$licenseArgs = @\("--sdk_root=') 'The license arguments point at --licenses'
+Assert-True ($scriptText -match "\$licenseArgs = @\(Get-SdkManagerArguments -SdkRoot \$SdkRoot -Arguments @\('--licenses'\)\)") 'The license arguments point at --licenses'
 Assert-True ($scriptText -notmatch '\|\s*Out-Host') 'Native output is no longer sent through Out-Host'
 
 # --- 9. The optional Android Emulator stays out of Machine PATH --------------
@@ -639,6 +642,26 @@ try {
     Remove-Item -LiteralPath $work20 -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# User-writable tool folders never go into Machine PATH.
+$savedSdkRoot = $script:SdkRoot
+$savedFlutterRoot = $script:FlutterRoot
+$script:SdkRoot = 'D:\Tools\Sdk'
+$script:FlutterRoot = 'D:\Tools\flutter'
+Assert-True (Test-UserWritableToolPath 'D:\Tools\Sdk\platform-tools') 'An SDK subfolder is user-writable'
+Assert-True (Test-UserWritableToolPath 'D:\Tools\flutter\bin\') 'The Flutter bin folder is user-writable'
+Assert-True (-not (Test-UserWritableToolPath 'D:\Tools\Sdk-other\bin')) 'A sibling with the same prefix is not matched'
+Assert-True (-not (Test-UserWritableToolPath 'C:\Windows\System32')) 'A system folder is never matched'
+$script:SdkRoot = 'C:\'
+Assert-True (-not (Test-UserWritableToolPath 'C:\Windows\System32')) 'A drive root is never treated as a tool root'
+$script:SdkRoot = $savedSdkRoot
+$script:FlutterRoot = $savedFlutterRoot
+
+# The published checksum is read from the SDK repository manifest.
+$manifestText = '<r><remotePackage><archives><archive><complete><size>1</size><checksum type="sha1">' + ('a' * 40) + '</checksum><url>commandlinetools-win-1_latest.zip</url></complete></archive></archives></remotePackage></r>'
+$found = ConvertFrom-SdkRepositoryXml -Content $manifestText -FileName 'commandlinetools-win-1_latest.zip'
+Assert-Equal 'SHA1' $found.Algorithm 'The checksum algorithm follows its length'
+Assert-True ($null -eq (ConvertFrom-SdkRepositoryXml -Content $manifestText -FileName 'commandlinetools-win-2_latest.zip')) 'An unlisted archive has no checksum'
+
 # Every helper imported by Progress.Demo.ps1 must exist in Android_SDK.ps1.
 $demoPath = Join-Path $PSScriptRoot 'Progress.Demo.ps1'
 $demoText = Get-Content -LiteralPath $demoPath -Raw
@@ -647,7 +670,7 @@ Assert-True $demoWantedMatch.Success 'Progress.Demo.ps1 helper list is present'
 foreach ($m in [regex]::Matches($demoWantedMatch.Groups['list'].Value, "'([^']+)'")) {
     $fnName = $m.Groups[1].Value
     $foundFn = $ast.FindAll({ param($n) ($n -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($n.Name -eq $fnName) }, $true)
-    Assert-True (@($foundFn).Count -gt 0) "Progress.Demo.ps1 helper [$fnName] exists in Android_SDK.ps1"
+    Assert-True (@($foundFn).Count -gt 0) "Progress.Demo.ps1 helper [$fnName] exists in the installer sources"
 }
 
 # --- 21. JAVA_HOME and PATH persistence, REG_SZ healing, and shell sync ------

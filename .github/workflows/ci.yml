@@ -68,7 +68,9 @@ jobs:
       - name: Lint the installer
         shell: pwsh
         run: |
-          $results = @(Invoke-ScriptAnalyzer -Path ./Android_SDK.ps1 -Settings ./.github/PSScriptAnalyzerSettings.psd1)
+          $results = @(foreach ($path in @('./Android_SDK.ps1') + @((Get-ChildItem ./src -Filter *.ps1).FullName)) {
+              Invoke-ScriptAnalyzer -Path $path -Settings ./.github/PSScriptAnalyzerSettings.psd1
+          })
           $results | Format-Table -AutoSize | Out-String | Write-Host
           if ($results.Count -gt 0) {
               throw "PSScriptAnalyzer found $($results.Count) issue(s)."

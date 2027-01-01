@@ -17,7 +17,7 @@ A full Bengali guide is available in [`README.bn.md`](README.bn.md).
 - **1. Java SDK + Android SDK Installation** — installs Eclipse Temurin JDK 17, then the latest Google Android command-line tools, then the SDK packages. No folder, ZIP, or URL selection is needed. The SDK goes to `C:\Android` unless `ANDROID_HOME` already points at a usable SDK, in which case that SDK is reused (see [Unattended runs and overrides](#unattended-runs-and-overrides)).
 - **2. Flutter Installation** — press Enter to download the latest stable Flutter automatically, or paste a Flutter ZIP, an extracted Flutter SDK folder, or a direct download URL. Flutter is installed to `C:\flutter`.
 - **3. Check Environment Paths** — inspect Java/JDK, Python, Android SDK, Emulator, AVD, and Flutter environment variables, PATH entries, and required executables. This check is read-only.
-- **4. Android Emulator + AVD** — installs the Emulator and one system image, optionally adds the Emulator to Machine `PATH`, creates a Pixel-shaped virtual device, and checks hardware acceleration. This is the only step that downloads the Emulator; the core install never does.
+- **4. Android Emulator + AVD** — installs the Emulator and one system image, optionally adds the Emulator to your User `PATH`, creates a Pixel-shaped virtual device, and checks hardware acceleration. This is the only step that downloads the Emulator; the core install never does.
 - **5. Install everything** — runs options 1, 2, and 4 in order. A failing step is reported and the remaining steps still run, so one blocked license or a slow network does not cost you the other tools.
 - **0. Exit** — close the installer. The exit code is `1` when any step failed in the session.
 
@@ -74,7 +74,7 @@ Choose **1** and the installer runs these steps automatically:
 1. **Java SDK** — the installer looks for a JDK in the range Gradle and the Android Gradle Plugin actually support (17 to 21) and uses the oldest one it finds. If only a newer JDK (22+) or nothing suitable exists, Eclipse Temurin JDK 17 is installed without a prompt and becomes `JAVA_HOME`; the newer JDK is left installed and untouched. `winget` is used when available, otherwise Temurin JDK 17 is downloaded from Adoptium and its published SHA-256 is verified.
 2. **Android command-line tools** — the latest build number is read from the Android developer download page (with a built-in fallback build, and a seven-day cache so repeated runs do not re-download a 4 MB page). When the installed build already matches the latest build, the download, staging, and backup are skipped entirely. Otherwise the archive is downloaded with a live progress bar, resumed if a transfer was interrupted, and installed to `<SDK>\cmdline-tools\latest`. The previous `latest` folder is moved to `%ProgramData%\Android-SDK-Installer\backups`, out of the SDK root, and only the three newest backups are kept.
 3. **SDK packages** — free space on both TEMP and the SDK volume is checked before anything is downloaded. The installer then asks once whether to accept every Android SDK license. `Y` (or Enter) answers each `sdkmanager --licenses` prompt for you; `N` shows the prompts so you can review each license and type `y` yourself. Licenses are never accepted without that choice: when a prompt is answered `N`, the installer reports the refusal instead of writing the license hash files for you. If `sdkmanager` did not record an approval you gave, the published license files are written under `<SDK>\licenses` and verified again. Packages are installed next: **platform-tools**, **Android Platform 36** (or the API level you pass) and its matching **Build Tools** in one `sdkmanager` call, then **NDK** and **CMake**. Anything already present in the SDK is skipped, so a second run downloads nothing, and a retry after a failing tool only requests what is still missing. CMake is resolved to the 3.x line by default because CMake 4 removed the `cmake_minimum_required(VERSION 3.4.1)` compatibility that most NDK projects still declare.
-4. **Environment** — `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME` (only when a *complete* NDK is installed) are set, and Machine `PATH` receives the JDK `bin`, `cmdline-tools\latest\bin`, `platform-tools`, the latest `build-tools`, and the latest `cmake\<version>\bin` (if present). This step never adds the `emulator` folder (option 4 asks separately). PATH is edited through the registry so unrelated `%VARIABLE%` entries keep their expandable form instead of being written out as literal text.
+4. **Environment** — `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME` (only when a *complete* NDK is installed) are set, and Machine `PATH` receives the JDK `bin`, and your User `PATH` receives `cmdline-tools\latest\bin`, `platform-tools`, the latest `build-tools`, and the latest `cmake\<version>\bin` (if present). This step never adds the `emulator` folder (option 4 asks separately). PATH is edited through the registry so unrelated `%VARIABLE%` entries keep their expandable form instead of being written out as literal text.
 
 Finally the installer verifies each package by the file that makes it usable (`adb.exe`, `android.jar`, `aapt2.exe`, `ndk\<version>\source.properties`, `cmake\<version>\bin\cmake.exe`). A folder that exists without its marker file is reported as incomplete and is never advertised as installed, and success is only claimed when every package it mentions is on disk. If the core packages are fine but NDK or CMake are not, the run ends with `ANDROID SDK INSTALLATION PARTIAL - CORE OK, NATIVE PACKAGES MISSING` plus the exact retry command, because a project without native code still builds. The Android Emulator and system images are opt-in: options 1 and 2 never download them, and option 1 never adds an existing `C:\Android\emulator` folder to `PATH`. Choose **4. Android Emulator + AVD** when you want them. Android Studio, Gradle, and `flutter emulators` reach the Emulator through `ANDROID_HOME`, so a PATH entry is only needed for the `emulator` command line.
 
@@ -86,7 +86,7 @@ Option **4** (and step 3 of option **5**) does this:
 2. Picks the system image for the host CPU: `system-images;android-36;google_apis;x86_64` on Intel/AMD and `...;arm64-v8a` on Windows on ARM. Pass `-SystemImage` or set `ANDROID_SDK_INSTALLER_SYSTEM_IMAGE` to choose another tag or API level.
 3. Checks for about 4 GB of free space, asks the same single license question as option 1, and installs `platform-tools`, `emulator`, and the system image. Packages that are already installed are skipped.
 4. Verifies `emulator.exe` and `system.img` on disk.
-5. Asks whether to add `<SDK>\emulator` to Machine `PATH` — default **Y** here, because you explicitly chose the Emulator. Press `N` to keep `PATH` untouched.
+5. Asks whether to add `<SDK>\emulator` to your User `PATH` — default **Y** here, because you explicitly chose the Emulator. Press `N` to keep `PATH` untouched.
 6. Creates the AVD with `avdmanager` in the signed-in user's profile (not the administrator's profile when UAC ran under another account), using a Pixel device profile when the command-line tools offer one. The default name is `Pixel_Api36`; change it with `-AvdName`.
 7. Runs `emulator -accel-check` and prints guidance when hardware acceleration (WHPX/Hyper-V or AEHD) is not enabled yet. That is a warning: the install itself still succeeds.
 
@@ -107,7 +107,7 @@ emulator -avd Pixel_Api36
 1. Choose **2**. The installer checks for a **JDK 17+** and **Git for Windows**. If either is missing, it offers to install Temurin JDK 17 or Git; Enter accepts, because Flutter cannot run without them. It uses `winget` when that command is available (including the real App Installer copy, which elevated sessions often miss on PATH). If `winget` is absent or fails, it downloads Eclipse Temurin JDK 17 from Adoptium and Git for Windows from GitHub. Review and approve package terms if a GUI installer is shown.
 2. The next question offers the latest **stable** Flutter release, read from Flutter's official `releases_windows.json` (version, archive URL, and published SHA-256, cached for six hours). Press Enter to accept, or `N` to paste a folder, ZIP path, or direct URL instead. The folder search accepts `flutter*.zip` and already-extracted Flutter SDK folders.
 3. Flutter is staged before replacing `C:\flutter`; any previous installation is preserved in a timestamped backup. Downloads, ZIP extraction, and staging all report size, speed, and time left on a progress bar. An automatic download is verified against the SHA-256 published in the release index. The selected source file is not deleted.
-4. Flutter's `bin` is added to Machine `PATH`. If Android Platform 36 is installed under `C:\Android`, the installer sets Flutter's Android SDK path and runs the Android license check and `flutter doctor -v`.
+4. Flutter's `bin` is added to your User `PATH`. If Android Platform 36 is installed under `C:\Android`, the installer sets Flutter's Android SDK path and runs the Android license check and `flutter doctor -v`.
 
 ### Environment variables
 
@@ -173,7 +173,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Android_SDK.ps1 -SdkRoot D:\
 | `ANDROID_SDK_INSTALLER_FLUTTER_ROOT` | Same as `-FlutterRoot` when a run cannot pass parameters. |
 | `ANDROID_SDK_INSTALLER_AVD_NAME` | Same as `-AvdName`. |
 | `ANDROID_SDK_INSTALLER_SYSTEM_IMAGE` | Same as `-SystemImage`. |
-| `ANDROID_SDK_INSTALLER_EMULATOR_PATH=Y` / `N` | Add (or do not add) the Emulator folder to Machine `PATH` during option 4. Without it, an unattended run leaves `PATH` untouched. |
+| `ANDROID_SDK_INSTALLER_EMULATOR_PATH=Y` / `N` | Add (or do not add) the Emulator folder to your User `PATH` during option 4. Without it, an unattended run leaves `PATH` untouched. |
 | `ANDROID_SDK_INSTALLER_REPAIR_ENV=Y` / `N` | Control whether option 3 repairs missing `JAVA_HOME`, `ANDROID_HOME`, `FLUTTER_ROOT`, or `PATH` entries for tools already on disk (defaults to read-only `N` in unattended runs). |
 | `ANDROID_SDK_INSTALLER_NO_AVD=1` | Install the Emulator and system image but skip AVD creation. |
 | `ANDROID_SDK_INSTALLER_CMDLINE_TOOLS_BUILD` | Pin the command-line tools build number instead of reading it from the download page. |
@@ -214,6 +214,7 @@ For the SDK package list, use `android sdk list` if the Android CLI is installed
 | File | Purpose |
 |---|---|
 | `Android_SDK.ps1` | Main installer and menu |
+| `src/*.ps1` | Functions loaded by `Android_SDK.ps1`; keep this folder next to it |
 | `Run.bat` | Launcher; PowerShell handles UAC elevation |
 | `tests/Progress.Tests.ps1` | Helper tests for Windows PowerShell 5.1 and PowerShell 7: progress bar, extraction, copies, package markers, catalog parsing, disk space, hashes, prompts, PATH handling, Emulator/AVD helpers, and the menu wiring |
 | `.github/workflows/ci.yml` | Windows CI: parses every script, runs the test suite on PowerShell 5.1 and 7, and runs PSScriptAnalyzer |
@@ -253,3 +254,9 @@ limitations under the License.
 The JDK, Android SDK packages, Flutter, and Git that the installer downloads keep their own licenses;
 this license grants no rights in them. Accepting the Android SDK license terms is always the user's own
 action through `sdkmanager --licenses`, never something the installer does without being asked.
+
+## Security notes
+
+- The Android and Flutter folders are writable by the signed-in user, so they go into the User `PATH`, never the Machine `PATH`. Entries written by earlier versions are moved on the next run.
+- The command-line tools are checked against the checksum in Google's SDK repository manifest. If no checksum is found, the installer asks first (default No); unattended runs stop unless `ANDROID_SDK_INSTALLER_ALLOW_UNVERIFIED=1`.
+- A JDK or Git download without a published or pinned SHA-256 is not installed.
